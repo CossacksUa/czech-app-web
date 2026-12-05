@@ -342,10 +342,35 @@
 
     function back() { S.active = false; show('setup'); renderStats(); }
 
-    function speakCurrent() {
-        if (!S.current || !('speechSynthesis' in window)) return;
-        const u = new SpeechSynthesisUtterance(S.current.cz); u.lang = 'cs-CZ';
+    // Озвучення: такий же серверний /api/tts (Google TTS, чеська), як у тренажері письма.
+    // Вбудований синтезатор браузера — лише запасний варіант, якщо /api/tts недоступний.
+    let cardAudio = null;
+    const audioCache = {};
+
+    function speakFallback(text) {
+        if (!('speechSynthesis' in window)) return;
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'cs-CZ'; u.rate = 0.9;
+        const voice = window.speechSynthesis.getVoices().find(v => (v.lang || '').toLowerCase().startsWith('cs'));
+        if (voice) u.voice = voice;
         window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+    }
+
+    function speakCurrent() {
+        if (!S.current || !S.current.cz) return;
+        const text = S.current.cz;
+        if (cardAudio) { cardAudio.pause(); cardAudio.currentTime = 0; }
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+        let fellBack = false;
+        const fallback = () => { if (!fellBack) { fellBack = true; speakFallback(text); } };
+
+        const audio = audioCache[text] || new Audio('/api/tts?text=' + encodeURIComponent(text));
+        audioCache[text] = audio;
+        cardAudio = audio;
+        audio.onerror = fallback;
+        audio.currentTime = 0;
+        audio.play().catch(fallback);
     }
 
     async function resetProgress() {
